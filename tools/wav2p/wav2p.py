@@ -11,6 +11,7 @@ import numpy as np
 
 BASE = 0x4009
 BASIC_START = 0x407D
+MAX_NAME_LENGTH = 127
 ZX81_CHARS = (
     ' ▘▝▀▖▌▞▛▒▚▐"£$:?()><=+-*/;,.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 )
@@ -96,7 +97,7 @@ def word(data, offset, order="little"):
 
 
 def tape_name(data, format):
-    end = next((i for i, value in enumerate(data[:127]) if value & 0x80), None)
+    end = next((i for i, value in enumerate(data[:MAX_NAME_LENGTH]) if value & 0x80), None)
     if end is None:
         return None
     codes = [value & 0x7F for value in data[:end + 1]]
