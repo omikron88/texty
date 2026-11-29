@@ -18,18 +18,32 @@ FORMATS = ("zx81", "lsb-stop")
 
 
 @dataclass(frozen=True)
+class PulseAnomaly:
+    time: float
+    byte_offset: int
+    bit: int
+    count: int
+    expected: int
+
+    @property
+    def description(self):
+        location = f".p +0x{self.byte_offset:04X}" if self.byte_offset >= 0 else "jméno"
+        bit = "stop bit" if self.bit == 8 else f"bit {self.bit}"
+        return f"{location}, {bit}, {self.count} pulzů místo {self.expected}"
+
+
+@dataclass(frozen=True)
 class Reading:
     start: float
     name: str
     format: str
     data: bytes
     issues: tuple[str, ...]
-    irregular: int
-    offsets: tuple[int, ...]
+    anomalies: tuple[PulseAnomaly, ...]
 
     @property
     def quality(self):
-        return len(self.issues), self.irregular
+        return len(self.issues), len(self.anomalies)
 
 
 def read_pcm(path):
@@ -150,11 +164,18 @@ def decode_segment(starts, counts, rate, format):
         short = np.where(bits[skip:skip + end * stride], 9, 4)
         expected = short + (np.count_nonzero(pulses == short + 1)
                             > np.count_nonzero(pulses == short))
-        bad = np.flatnonzero(pulses != expected)
+        anomalies = []
+        for index in np.flatnonzero(pulses != expected):
+            byte, bit = divmod(int(index), stride)
+            anomalies.append(PulseAnomaly(
+                starts[skip + index] / rate, byte - header,
+                7 - bit if format == "zx81" else bit,
+                int(pulses[index]), int(expected[index]),
+            ))
         return Reading(
             starts[skip] / rate, name, format, data[:length],
             structure_issues(data[:length], display, variables),
-            len(bad), tuple(sorted(set(int(i) // stride - header for i in bad))),
+            tuple(anomalies),
         )
     return None
 
@@ -177,11 +198,14 @@ def passages(samples, rate, formats):
     return groups
 
 
-def choose(groups, block):
+def choose(groups, block, audacity_labels=None):
     if not groups:
         raise ValueError("Nenalezen úplný blok s platnou hlavičkou a délkou E_LINE.")
+    if block is not None and not 1 <= block <= len(groups):
+        raise ValueError(f"Číslo průchodu musí být od 1 do {len(groups)}.")
 
     best_by_passage = []
+    labels = []
     for index, group in enumerate(groups, 1):
         best = min(group, key=lambda item: item.quality)
         candidates = {item.data: item for item in group if item.quality == best.quality}
@@ -190,12 +214,23 @@ def choose(groups, block):
             f"Průchod {index} ({best.start:.3f} s): {best.name!r}, "
             f"{len(best.data)} B, {best.format}, "
             f"{len(best.issues)} odchylek ve struktuře, "
-            f"{best.irregular} nepravidelných skupin pulzů.",
+            f"{len(best.anomalies)} nepravidelných skupin pulzů.",
             file=sys.stderr,
         )
+        for number, anomaly in enumerate(best.anomalies):
+            time = f"{anomaly.time:.6f}"
+            if number < 12:
+                print(f"  {time} s | {anomaly.description}", file=sys.stderr)
+            if audacity_labels is not None:
+                labels.append(f"{time}\t{time}\tPrůchod {index}, {anomaly.description}\n")
+        if len(best.anomalies) > 12:
+            print(f"  Dalších {len(best.anomalies) - 12} skupin v tomto průchodu.",
+                  file=sys.stderr)
 
-    if block is not None and not 1 <= block <= len(best_by_passage):
-        raise ValueError(f"Číslo průchodu musí být od 1 do {len(best_by_passage)}.")
+    if audacity_labels is not None:
+        with audacity_labels.open("x", encoding="utf-8", newline="\n") as file:
+            file.writelines(labels)
+        print(f"Uloženo {len(labels)} štítků pro Audacity do {audacity_labels}.", file=sys.stderr)
 
     if block is None and len({best.name for best, _ in best_by_passage}) > 1:
         raise ValueError("Nalezeno více jmen. Vyberte průchod pomocí --block.")
@@ -216,13 +251,6 @@ def choose(groups, block):
         print("Varování: některá čtení se rozcházejí nebo jsou nejednoznačná.", file=sys.stderr)
     for issue in result.issues:
         print(f"Varování: {issue}.", file=sys.stderr)
-    if result.offsets:
-        positions = ", ".join(
-            f"0x{offset:04X}" if offset >= 0 else "jméno"
-            for offset in result.offsets[:12]
-        )
-        suffix = ", …" if len(result.offsets) > 12 else ""
-        print(f"Varování: nepravidelné pulzy na pozicích v .p: {positions}{suffix}.", file=sys.stderr)
     return result
 
 
@@ -233,13 +261,17 @@ def main():
     parser.add_argument("--format", choices=("auto", *FORMATS), default="auto",
                         help="zx81 = MSB první, lsb-stop = LSB první se stop bitem 1")
     parser.add_argument("--block", type=int, help="vybrat průchod podle čísla (od 1)")
+    parser.add_argument("--audacity-labels", type=Path, metavar="ŠTÍTKY.txt",
+                        help="exportovat časy nepravidelných pulzů ze všech průchodů pro Audacity")
     args = parser.parse_args()
 
     try:
         output = args.output or args.wav.with_suffix(".p")
+        if args.audacity_labels is not None and args.audacity_labels.resolve() == output.resolve():
+            raise ValueError("Pro štítky a soubor .p zadejte různé cesty.")
         formats = FORMATS if args.format == "auto" else (args.format,)
         rate, samples = read_pcm(args.wav)
-        result = choose(passages(samples, rate, formats), args.block)
+        result = choose(passages(samples, rate, formats), args.block, args.audacity_labels)
         with output.open("xb") as file:
             file.write(result.data)
         print(f"Uloženo {len(result.data)} B do {output}.")
