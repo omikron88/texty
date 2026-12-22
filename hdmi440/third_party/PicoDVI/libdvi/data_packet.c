@@ -230,7 +230,8 @@ int  __not_in_flash_func(set_audio_sample)(data_packet_t *data_packet, audio_rin
             r = (int16_t)0;
         }
 
-        const uint8_t vuc = 0; // IEC 60958: V=0 for valid PCM, U=C=0 (44.1 kHz).
+        const uint8_t vuc = (frameCt == 167) ? 0x04 : 0x00; // for 48 kHz
+        // const uint8_t vuc = 0; // for 44.1 kHz
         uint8_t *d = data_packet->subpacket[i];
         d[0] = 0;
         d[1] = l;
