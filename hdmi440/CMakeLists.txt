@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.13)
+set(PICO_BOARD_HEADER_DIRS ${CMAKE_CURRENT_LIST_DIR}/boards)
+set(PICO_BOARD waveshare_rp2350_pizero)
+if(NOT PICO_SDK_PATH)
+    set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}")
+endif()
+include("${PICO_SDK_PATH}/external/pico_sdk_import.cmake")
+project(hdmi440 C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+pico_sdk_init()
+add_subdirectory(third_party/PicoDVI/libdvi)
+
+function(add_hdmi_demo target rate)
+    add_executable(${target} main.c signal_demo.c)
+    set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+    target_compile_definitions(${target} PRIVATE
+        VIDEO_HZ=${rate} PICO_PIO_USE_GPIO_BASE=1 PICO_CORE1_STACK_SIZE=3072
+        DVI_VERTICAL_REPEAT=2 DVI_N_TMDS_BUFFERS=5)
+    target_link_libraries(${target} PRIVATE pico_stdlib pico_multicore hardware_vreg libdvi m)
+    pico_enable_stdio_uart(${target} 0)
+    pico_enable_stdio_usb(${target} 0)
+    pico_add_extra_outputs(${target})
+endfunction()
+
+add_hdmi_demo(hdmi440_50hz 50)
+add_hdmi_demo(hdmi440_60hz 60)
