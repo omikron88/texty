@@ -56,9 +56,18 @@ int main(void) {
     if (pio_set_gpio_base(pio0, 16) != PICO_OK) panic("PIO GPIO base");
     dvi_init(&hdmi, next_striped_spin_lock_num(), next_striped_spin_lock_num());
 
-    // Fs = Fpixel × N / (128 × CTS). Pro 44,1 kHz je CTS rovno 30000 nebo 28000.
-    enum { N = 6272, CTS = PIXEL_HZ / 900 };
-    _Static_assert(1ull * PIXEL_HZ * N == 128ull * CTS * SAMPLE_RATE, "HDMI audio clock");
+#if SAMPLE_RATE == 44100
+    enum { N = 6272 };
+#elif SAMPLE_RATE == 48000
+    enum { N = 6144 };
+#else
+    #error "Unsupported sample rate"
+#endif
+
+    enum { CTS = (1ULL * PIXEL_HZ * N) / (128ULL * SAMPLE_RATE) };
+    _Static_assert(1ULL * PIXEL_HZ * N ==
+               128ULL * CTS * SAMPLE_RATE,
+               "HDMI audio clock");
     dvi_audio_sample_buffer_set(&hdmi, pcm, count_of(pcm));
     dvi_set_audio_freq(&hdmi, SAMPLE_RATE, CTS, N);
     fill_audio();
