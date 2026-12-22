@@ -4,9 +4,9 @@
 // Zde měňte tón. Nula v TONE_PEAK ztlumí oba kanály.
 #define TONE_HZ 440
 #define TONE_PEAK 3277  // přibližně -20 dBFS
-#define SAMPLE_RATE 44100
+#define SAMPLE_RATE 48000
 #ifndef VIDEO_HZ
-#define VIDEO_HZ 60
+#define VIDEO_HZ 50
 #endif
 #if VIDEO_HZ == 50
 #define WIDTH 360
